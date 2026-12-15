@@ -55,14 +55,13 @@ export class DemoControls {
     }
 
     /**
-     * Updates the HUD timeline slider, localStorage timestamp, and the
-     * scene / time display spans. Call once per render frame.
+     * Updates the HUD timeline slider and scene / time display spans.
+     * Call once per render frame.
      *
      * @param soundManager  Shared SoundManager carrying current music state
      */
     public draw(soundManager: SoundManager): void {
         this.timelineRef.value = String(soundManager.musicProperties.timeMilliseconds);
-        localStorage.setItem('lastTime', String(soundManager.musicProperties.timeSeconds));
 
         if (!soundManager.syncDevice.connected && !soundManager.demoMode) {
             console.error('Rocket not connected.');

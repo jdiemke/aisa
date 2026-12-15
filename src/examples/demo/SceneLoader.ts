@@ -1,5 +1,5 @@
 import { Framebuffer } from '@engine/rendering/Framebuffer';
-import { AbstractScene, DoublyLinkedList } from '@core';
+import { AbstractScene } from '@core';
 
 /**
  * Ordered list of scene module paths for the demo.
@@ -30,27 +30,27 @@ export const demoOrder: string[] = [
 
 /**
  * Dynamically imports a scene module, instantiates it, and places it into the
- * pre-allocated node at `index` in `sceneList`.
+ * reserved slot at `index` in `scenes`, regardless of import completion order.
  *
  * @param framebuffer   Framebuffer passed to the scene's init()
  * @param plug          The dynamically imported module object
- * @param index         Position in sceneList to place the new scene
- * @param sceneList     The shared linked-list of all demo scenes
+ * @param index         Position in scenes to place the new scene
+ * @param scenes        The shared array of all demo scenes
  */
 export function initScene(
     framebuffer: Framebuffer,
     plug: unknown,
     index: number,
-    sceneList: DoublyLinkedList<AbstractScene>
+    scenes: AbstractScene[]
 ): Promise<any> {
     const constructorName = Object.keys(plug as object)[0];
-    const currentNode = sceneList.getNode(index);
-    currentNode.data = new (plug as any)[constructorName]();
+    const scene: AbstractScene = new (plug as any)[constructorName]();
+    scenes[index] = scene;
 
     return Promise.all([
-        currentNode.data.init(framebuffer),
+        scene.init(framebuffer),
         new Promise<void>(resolve => {
-            if (currentNode.data.onInit) currentNode.data.onInit();
+            if (scene.onInit) scene.onInit();
             resolve();
         }),
     ]);
