@@ -7,7 +7,7 @@ Notes         : Software rendered demoscene effects written in Typescript
 */
 
 import { Framebuffer } from '@engine/rendering/Framebuffer';
-import { AbstractScene, DoublyLinkedList, DLNode } from '@core';
+import { AbstractScene } from '@core';
 import { SoundManager } from '@sound/SoundManager';
 import { Transition } from '@effects/transition/Transition';
 import { LoadingScene } from '@examples/demo/parts/LoadingScene';
@@ -20,7 +20,7 @@ export class DemoScene extends AbstractScene {
 
     private soundManager: SoundManager;
     private canvasRecorder: CanvasRecorder;
-    private sceneList: DoublyLinkedList<AbstractScene>;
+    private scenes: AbstractScene[];
     private transition: Transition;
     private canvasRef: HTMLCanvasElement;
     private demoStats: DemoStats;
@@ -29,7 +29,9 @@ export class DemoScene extends AbstractScene {
 
     public init(framebuffer: Framebuffer): Promise<any> {
         this.soundManager = new SoundManager();
-        this.sceneList = new DoublyLinkedList();
+        this.scenes = new Array<AbstractScene>(demoOrder.length + 1);
+        const loadingScene = new LoadingScene();
+        this.scenes[0] = loadingScene;
         this.canvasRef = document.getElementById('aisa-canvas') as HTMLCanvasElement;
         this.transition = new Transition();
         this.canvasRecorder = new CanvasRecorder();
@@ -45,25 +47,10 @@ export class DemoScene extends AbstractScene {
             this.canvasRecorder,
             this.canvasRef,
             framebuffer.width,
-            () => this.sceneList.length
+            () => this.scenes.length
         );
 
-        // Establish loading scene as the first node
-        const loadingNode: DLNode<AbstractScene> = new DLNode();
-        loadingNode.data = new LoadingScene();
-        this.sceneList.insertStart(loadingNode);
-
-        // Pre-allocate placeholder nodes (dynamic imports resolve out of order)
-        for (let i = 0; i < demoOrder.length; i++) {
-            const placeholder: DLNode<AbstractScene> = new DLNode();
-            this.sceneList.insert(placeholder, this.sceneList.length - 1);
-        }
-
-        // Flush framebuffer to canvas each animation frame
-        const animate = () => {
-            this.canvasRef.getContext('2d').putImageData(framebuffer.getImageData(), 0, 0);
-            requestAnimationFrame(animate);
-        };
+        const context = this.canvasRef.getContext('2d');
 
         return allProgress([
             // Transition effect
@@ -78,14 +65,14 @@ export class DemoScene extends AbstractScene {
 
             // All scene effects (loaded in parallel, inserted at their correct index)
             ...demoOrder.map(async (element, index) =>
-                await import(`${element}`).then(plug => initScene(framebuffer, plug, index + 1, this.sceneList))
+                await import(`${element}`).then(plug => initScene(framebuffer, plug, index + 1, this.scenes))
             ),
 
         ], (percent: number) => {
             // Show loading progress while assets are downloading
-            this.sceneList.getNode(0).data.render(framebuffer, percent);
+            loadingScene.render(framebuffer, percent);
+            context.putImageData(framebuffer.getImageData(), 0, 0);
             this.demoStats.update();
-            requestAnimationFrame(animate);
         });
     }
 
@@ -105,17 +92,18 @@ export class DemoScene extends AbstractScene {
         if (musicProps === undefined) return;
 
         const sceneData = musicProps.sceneData;
-        const node = this.sceneList.getNode(sceneData.effect);
+        const sceneIndex = Math.floor(sceneData.effect);
+        const scene = this.scenes[sceneIndex];
 
         if (sceneData.transitionType === 0) {
             // Run the current effect on its own
-            node.data.render(framebuffer, musicProps.timeMilliseconds, sceneData);
+            scene.render(framebuffer, musicProps.timeMilliseconds, sceneData);
         } else {
             // Blend two consecutive effects together
             this.transition.render(
                 framebuffer,
-                node.data,
-                node.next.data,
+                scene,
+                this.scenes[sceneIndex + 1],
                 musicProps.timeMilliseconds,
                 sceneData
             );

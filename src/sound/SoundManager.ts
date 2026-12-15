@@ -25,6 +25,8 @@ export class SoundManager {
     private channelSamples: Array<number | undefined> = [];
     // Fraction of a channel's level retained each frame while decaying (lower falls faster).
     private channelDecay: number = 0.85;
+    private positionSaveTimer: number | undefined;
+    private lastSavedPosition: number | undefined;
 
     public constructor() {
 
@@ -211,6 +213,7 @@ export class SoundManager {
             this.audioElement.pause();
             this.isPlaying = false;
         }
+        this.savePlaybackPosition();
         console.info('[onPause]');
     }
 
@@ -219,6 +222,7 @@ export class SoundManager {
      *
      * @param   {number} time       where we are in the audio timeline
      * @param   {number} direction  direction to skip -1 goes backwards.  1 goes forward
+     * @param   {number} sceneLength  total scene count, including the loading scene
      */
     public jump(time: number, direction: number, sceneLength: number) {
         this.row = time * ROW_RATE;
@@ -231,7 +235,7 @@ export class SoundManager {
                 this.seek(time);
             }
         } else {
-            if (time >= 0 && effectJump < sceneLength - 3) {
+            if (time >= 0 && effectJump < sceneLength - 2) {
                 this.jump(time + (0.12 * direction), direction, sceneLength);
             } else {
                 // go back to the beginning
@@ -251,6 +255,7 @@ export class SoundManager {
         if (!this.demoMode && this.syncDevice.connected) {
             this.syncDevice.update(this.audioElement.currentTime * ROW_RATE);
         }
+        this.savePlaybackPosition();
     }
 
     /**
@@ -290,6 +295,7 @@ export class SoundManager {
                     document.getElementById('ticker_volume').style.display = 'none';
                     newLocal.updateRange(newLocal.audioElement.duration);
                     newLocal.seek(jumpTo);
+                    newLocal.startPositionPersistence();
                     return;
                 }
                 setTimeout(poll, 150);
@@ -303,11 +309,34 @@ export class SoundManager {
                 };
             }
             newLocal.seek(jumpTo);
+            newLocal.startPositionPersistence();
         }
 
         // remember last sound preferences
         const isMuted = localStorage.getItem('soundToggle') === 'true';
         this.toggleSound(document.getElementById('ticker_volume'), isMuted);
+    }
+
+    private startPositionPersistence(): void {
+        if (this.positionSaveTimer !== undefined) return;
+        this.lastSavedPosition = this.audioElement.currentTime;
+        this.positionSaveTimer = window.setInterval(() => this.savePlaybackPosition(), 1000);
+        window.addEventListener('pagehide', () => this.savePlaybackPosition());
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'hidden') this.savePlaybackPosition();
+        });
+    }
+
+    private savePlaybackPosition(): void {
+        if (this.positionSaveTimer === undefined) return;
+        const position = this.audioElement.currentTime;
+        if (!Number.isFinite(position) || position === this.lastSavedPosition) return;
+        try {
+            localStorage.setItem('lastTime', String(position));
+            this.lastSavedPosition = position;
+        } catch (error) {
+            console.error('[SoundManager] Could not save playback position:', error);
+        }
     }
 
     /**
